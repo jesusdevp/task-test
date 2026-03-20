@@ -1,6 +1,6 @@
 import { configureStore } from '@reduxjs/toolkit';
-import authReducer from '../features/auth/authSlice';
-import tasksReducer from '../features/tasks/tasksSlice';
+import authReducer from '../auth/authSlice';
+import tasksReducer from '../tasks/tasksSlice';
 
 // Configure the Redux store
 export const store = configureStore({

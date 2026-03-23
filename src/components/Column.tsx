@@ -50,7 +50,6 @@ const Column = ({
   column,
   columnIndex,
   currentUserId,
-  onAddTask,
   onEditTask,
   onEditSubtitle,
   onDeleteTask,

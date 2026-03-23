@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
 export const SPLASH_EVENT = 'taskly:show-splash';
 

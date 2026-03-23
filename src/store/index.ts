@@ -1,20 +1,18 @@
 import { configureStore } from '@reduxjs/toolkit';
-import boardReducer from './boardSlice';
+import authReducer from './slices/authSlice';
+import boardReducer from './slices/boardSlice';
+import { boardListenerMiddleware } from './slices/boardSlice';
 
-// Infer the `RootState` and `AppDispatch` types from the store itself
 export const store = configureStore({
   reducer: {
+    auth: authReducer,
     board: boardReducer,
   },
-  // Add middleware for development
   middleware: (getDefaultMiddleware) =>
-    getDefaultMiddleware({
-      serializableCheck: false, // Disable for simplicity with Redux Toolkit
-    }),
+    getDefaultMiddleware({ serializableCheck: false })
+      .prepend(boardListenerMiddleware.middleware),
 });
 
-// Infer the `RootState` and `AppDispatch` types from the store itself
 export type RootState = ReturnType<typeof store.getState>;
 export type AppDispatch = typeof store.dispatch;
-
 export default store;

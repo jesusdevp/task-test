@@ -1,82 +1,78 @@
 import { NextResponse } from 'next/server';
+import { createCipheriv, randomBytes } from 'crypto';
 
-// Simple encryption function
-function encryptServer(text: string): string {
-  const secret = process.env.ENCRYPTION_SECRET || 'fallback-secret-change-in-production';
-  const textBytes = new TextEncoder().encode(text);
-  const keyBytes = new TextEncoder().encode(secret);
-  const encryptedBytes = new Uint8Array(textBytes.length);
-
-  for (let i = 0; i < textBytes.length; i++) {
-    encryptedBytes[i] = textBytes[i] ^ keyBytes[i % keyBytes.length];
-  }
-
-  return Buffer.from(encryptedBytes).toString('base64');
+function encryptAES(text: string): string {
+  const secret = process.env.ENCRYPTION_SECRET || 'taskly-secret-key-change-in-prod';
+  const key = Buffer.from(secret.padEnd(32, '0').slice(0, 32));
+  const iv = randomBytes(16);
+  const cipher = createCipheriv('aes-256-cbc', key, iv);
+  const encrypted = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  return iv.toString('hex') + ':' + encrypted.toString('hex');
 }
 
 export async function POST(request: Request) {
   try {
-    const { email, password, nonce } = await request.json();
+    const body = await request.json();
+    const { email, password, nonce } = body;
 
     if (!nonce || typeof nonce !== 'string' || nonce.length < 10) {
-      return NextResponse.json({ error: 'Invalid nonce' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Nonce inválido o ausente' },
+        { status: 400 }
+      );
+    }
+
+    if (!email || !password) {
+      return NextResponse.json(
+        { error: 'Email y contraseña son requeridos' },
+        { status: 400 }
+      );
     }
 
     let token: string | null = null;
 
     try {
-
       const reqResResponse = await fetch('https://reqres.in/api/login', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent': 'Mozilla/5.0',
-          'Accept': 'application/json',
+          'x-nonce': nonce,
         },
         body: JSON.stringify({ email, password }),
       });
 
-      const text = await reqResResponse.text();
+      const data = await reqResResponse.json();
 
-      try {
-        const data = JSON.parse(text);
-
-        if (reqResResponse.ok && data.token) {
-          token = data.token;
-        } else {
-          console.warn('⚠️ ReqRes error:', data);
-        }
-
-      } catch {
-        console.warn('⚠️ Cloudflare bloqueó ReqRes');
+      if (reqResResponse.ok && data.token) {
+        token = data.token;
       }
-
     } catch (err) {
-      console.warn('⚠️ Error llamando ReqRes:', err);
+      console.warn('ReqRes no disponible, usando fallback:', err);
     }
 
     if (!token) {
-      console.warn('🚀 Using mock login fallback');
-
       if (email === 'eve.holt@reqres.in' && password === 'cityslicka') {
-        token = 'mock-jwt-token';
+        token = 'mock-token-' + Date.now();
       } else {
         return NextResponse.json(
-          { error: 'Invalid credentials' },
+          { error: 'Credenciales incorrectas' },
           { status: 401 }
         );
       }
     }
 
-    const encryptedToken = encryptServer(token);
+    const encryptedToken = encryptAES(token);
 
-    return NextResponse.json({ encryptedToken, email });
+    return NextResponse.json({
+      encryptedToken,
+      email,
+      nonceValidated: true,
+    });
 
   } catch (error) {
-    console.error('💥 Login error:', error);
-
+    console.error('Error en login:', error);
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: 'Error interno del servidor' },
       { status: 500 }
     );
   }

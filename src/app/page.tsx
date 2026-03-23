@@ -8,18 +8,14 @@ export default function Home() {
   const { isAuthenticated, initialized } = useAppSelector((state) => state.auth);
   const router = useRouter();
 
-  if (!initialized) {
-    return null;
-  }
-
-  console.log({ isAuthenticated, initialized });
-
   useEffect(() => {
-
+    if (!initialized) return;
     if (isAuthenticated) {
       router.replace('/tasks');
+    } else {
+      router.replace('/login');
     }
-  }, [isAuthenticated, router]);
+  }, [isAuthenticated, initialized, router]);
 
   return null;
 }

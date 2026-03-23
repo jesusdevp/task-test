@@ -1,6 +1,6 @@
 'use client';
 
-import { TaskBoard } from '@/features/tasks/TaskBoard';
+import Board from '@/components/Board';
 import { useAppSelector } from '@/hooks/store';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
@@ -22,8 +22,7 @@ export default function TasksPage() {
 
   return (
     <main>
-      <h1>Tasks Board</h1>
-      <TaskBoard />
+      <Board />
     </main>
   );
 }

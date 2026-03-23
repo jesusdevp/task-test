@@ -1,120 +1,231 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import styled from 'styled-components';
 import { Draggable } from '@hello-pangea/dnd';
-
-interface Task {
-  id: string;
-  text: string;
-  subtitle?: string;
-  date?: string;
-  assignees?: Array<{ url?: string; initials?: string }>;
-}
+import type { TaskNode } from '@/store/slices/boardSlice';
+import { forceUnlockTask } from '@/store/slices/boardSlice';
+import { useAppDispatch } from '@/hooks/store';
 
 interface TaskCardProps {
-  task: Task;
-  onEdit: (taskId: string, newText: string) => void;
-  onDelete: (taskId: string) => void;
+  task: TaskNode;
   index: number;
+  currentUserId: string;
+  onEdit: (taskId: string, newText: string, version: number) => void;
+  onEditSubtitle: (taskId: string, subtitle: string, version: number) => void;
+  onDelete: () => void;
+  onLock: (taskId: string, version: number) => void;
+  onUnlock: (taskId: string, version: number) => void;
+  onToggleFavorite: (taskId: string, version: number) => void;
 }
 
-const TaskCard = ({ task, onEdit, onDelete, index }: TaskCardProps) => {
-  const [isEditing, setIsEditing] = useState(false);
+const formatDate = (iso: string): string => {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleDateString('es-ES', { month: 'long', day: 'numeric' });
+  } catch {
+    return '';
+  }
+};
+
+const TaskCard = ({
+  task,
+  index,
+  currentUserId,
+  onEdit,
+  onEditSubtitle,
+  onDelete,
+  onLock,
+  onUnlock,
+  onToggleFavorite,
+}: TaskCardProps) => {
+  const dispatch = useAppDispatch();
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [isEditingSubtitle, setIsEditingSubtitle] = useState(false);
   const [editText, setEditText] = useState(task.text);
+  const [editSubtitle, setEditSubtitle] = useState(task.subtitle);
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  useEffect(() => {
+    return () => {
+      if (isEditingTitle || isEditingSubtitle) {
+        dispatch(forceUnlockTask({ taskId: task.id }));
+      }
+    };
+  }, [isEditingTitle, isEditingSubtitle, task.id, dispatch]);
+
+  const handleStartEditTitle = () => {
+    onLock(task.id, task.version);
+    setEditText(task.text);
+    setIsEditingTitle(true);
+    setDropdownOpen(false);
+  };
+
+  const handleSaveTitle = (e: React.FormEvent) => {
     e.preventDefault();
     if (editText.trim()) {
-      onEdit(task.id, editText);
-      setIsEditing(false);
+      onEdit(task.id, editText.trim(), task.version);
+      onUnlock(task.id, task.version + 1);
+      setIsEditingTitle(false);
     }
   };
+
+  const handleCancelTitle = () => {
+    onUnlock(task.id, task.version);
+    setEditText(task.text);
+    setIsEditingTitle(false);
+  };
+
+  const handleStartEditSubtitle = () => {
+    setEditSubtitle(task.subtitle);
+    setIsEditingSubtitle(true);
+    setDropdownOpen(false);
+  };
+
+  const handleSaveSubtitle = (e: React.FormEvent) => {
+    e.preventDefault();
+    onEditSubtitle(task.id, editSubtitle.trim(), task.version);
+    setIsEditingSubtitle(false);
+  };
+
+  const handleCancelSubtitle = () => {
+    setEditSubtitle(task.subtitle);
+    setIsEditingSubtitle(false);
+  };
+
+  const isLocked = !!task.lockedBy && task.lockedBy !== currentUserId;
 
   return (
     <Draggable draggableId={`task-${task.id}`} index={index}>
       {(provided, snapshot) => (
-        <TaskCardStyled
+        <Card
           ref={provided.innerRef}
           {...provided.draggableProps}
           {...provided.dragHandleProps}
           $isDragging={snapshot.isDragging}
-          $isEditing={isEditing}
+          $isLocked={isLocked}
         >
-          {isEditing ? (
-            <TaskEditForm onSubmit={handleSave}>
-              <input
-                value={editText}
-                onChange={(e) => setEditText(e.target.value)}
-                autoFocus
-              />
-              <button type="submit">Guardar</button>
-              <button type="button" onClick={() => setIsEditing(false)}>
-                Cancelar
-              </button>
-            </TaskEditForm>
-          ) : (
-            <>
-              <div className="task-content">
-                <div className="drag-handle">⋮⋮</div>
+          <CardTop>
+            <DragIndicator>
+              <svg width="12" height="16" viewBox="0 0 12 16" fill="none">
+                <circle cx="3" cy="3" r="1.5" fill="#d1d5db" />
+                <circle cx="9" cy="3" r="1.5" fill="#d1d5db" />
+                <circle cx="3" cy="8" r="1.5" fill="#d1d5db" />
+                <circle cx="9" cy="8" r="1.5" fill="#d1d5db" />
+                <circle cx="3" cy="13" r="1.5" fill="#d1d5db" />
+                <circle cx="9" cy="13" r="1.5" fill="#d1d5db" />
+              </svg>
+            </DragIndicator>
 
-                <div className="task-title">{task.text}</div>
+            <CardBody>
+              {isEditingTitle ? (
+                <EditForm onSubmit={handleSaveTitle}>
+                  <EditInput
+                    value={editText}
+                    onChange={(e) => setEditText(e.target.value)}
+                    autoFocus
+                  />
+                  <EditActions>
+                    <SaveBtn type="submit" disabled={!editText.trim()}>Guardar</SaveBtn>
+                    <CancelEditBtn type="button" onClick={handleCancelTitle}>Cancelar</CancelEditBtn>
+                  </EditActions>
+                </EditForm>
+              ) : (
+                <CardTitle>{task.text}</CardTitle>
+              )}
 
-                <div
-                  className="task-menu"
-                  onClick={() => setDropdownOpen((prev) => !prev)}
+              {isEditingSubtitle ? (
+                <EditForm onSubmit={handleSaveSubtitle}>
+                  <EditInput
+                    value={editSubtitle}
+                    onChange={(e) => setEditSubtitle(e.target.value)}
+                    placeholder="Descripcion..."
+                    autoFocus
+                  />
+                  <EditActions>
+                    <SaveBtn type="submit">Guardar</SaveBtn>
+                    <CancelEditBtn type="button" onClick={handleCancelSubtitle}>Cancelar</CancelEditBtn>
+                  </EditActions>
+                </EditForm>
+              ) : (
+                <CardSubtitle
+                  onClick={handleStartEditSubtitle}
+                  $empty={!task.subtitle}
                 >
-                  ⋮
-                </div>
-              </div>
+                  {task.subtitle || 'Añadir descripcion...'}
+                </CardSubtitle>
+              )}
+            </CardBody>
 
-              <div className="task-subtitle">
-                {task.subtitle || 'En Flujos semanales'}
-              </div>
+            <MenuWrapper>
+              <MenuBtn
+                onClick={(e) => { e.stopPropagation(); setDropdownOpen((p) => !p); }}
+                aria-label="Opciones"
+              >
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  <circle cx="7" cy="2" r="1.2" fill="#9ca3af" />
+                  <circle cx="7" cy="7" r="1.2" fill="#9ca3af" />
+                  <circle cx="7" cy="12" r="1.2" fill="#9ca3af" />
+                </svg>
+              </MenuBtn>
+              {dropdownOpen && (
+                <DropdownMenu>
+                  <MenuItem onClick={handleStartEditTitle}>Cambiar nombre</MenuItem>
+                  <MenuItem onClick={handleStartEditSubtitle}>Editar descripcion</MenuItem>
+                  <MenuItem
+                    $danger
+                    onClick={() => {
+                      setDropdownOpen(false);
+                      onDelete();
+                    }}
+                  >
+                    Eliminar
+                  </MenuItem>
+                </DropdownMenu>
+              )}
+            </MenuWrapper>
+          </CardTop>
 
-              <div className="task-footer">
-                <div className="avatars">
-                  {task.assignees && task.assignees.length > 0 ? (
-                    task.assignees.map((a, i) => (
-                      <Avatar key={i} url={a.url} initials={a.initials} />
-                    ))
-                  ) : (
-                    <>
-                      <span>👤</span>
-                      <span>👤</span>
-                    </>
-                  )}
-                </div>
-
-                <div className="date-badge">
-                  📅 {task.date || 'Julio 12'}
-                </div>
-              </div>
-            </>
+          {isLocked && (
+            <LockedBadge>Editando: {task.lockedBy}</LockedBadge>
           )}
 
-          {/* Dropdown */}
-          {dropdownOpen && (
-            <DropdownMenu>
-              <MenuItem
-                onClick={() => {
-                  setDropdownOpen(false);
-                  setIsEditing(true);
-                }}
-              >
-                Cambiar nombre
-              </MenuItem>
+          <CardFooter>
+            <Avatars>
+              {task.assignees && task.assignees.length > 0 ? (
+                task.assignees.slice(0, 3).map((a, i) => (
+                  <AvatarCircle key={i} $offset={i} $url={a.url}>
+                    {!a.url && (a.initials || '?')}
+                  </AvatarCircle>
+                ))
+              ) : (
+                <>
+                  <AvatarCircle $offset={0} $color="#c7d2fe">JR</AvatarCircle>
+                  <AvatarCircle $offset={1} $color="#fde68a">AM</AvatarCircle>
+                </>
+              )}
+            </Avatars>
 
-              <MenuItem
-                onClick={() => {
-                  setDropdownOpen(false);
-                  onDelete(task.id);
-                }}
+            <CardActions>
+              <FavoriteBtn
+                onClick={(e) => { e.stopPropagation(); onToggleFavorite(task.id, task.version); }}
+                $active={!!task.favorite}
+                aria-label="Favorito"
               >
-                Eliminar
-              </MenuItem>
-            </DropdownMenu>
-          )}
-        </TaskCardStyled>
+                {task.favorite ? '★' : '☆'}
+              </FavoriteBtn>
+
+              {task.createdAt && (
+                <DateBadge>
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                    <rect x="1" y="2" width="10" height="9" rx="1.5" stroke="#9ca3af" strokeWidth="1.2" />
+                    <path d="M4 1v2M8 1v2" stroke="#9ca3af" strokeWidth="1.2" strokeLinecap="round" />
+                    <path d="M1 5h10" stroke="#9ca3af" strokeWidth="1.2" />
+                  </svg>
+                  {formatDate(task.createdAt)}
+                </DateBadge>
+              )}
+            </CardActions>
+          </CardFooter>
+        </Card>
       )}
     </Draggable>
   );
@@ -124,169 +235,270 @@ const TaskCard = ({ task, onEdit, onDelete, index }: TaskCardProps) => {
 // STYLES
 // ================================
 
-const TaskCardStyled = styled.div<{
-  $isDragging: boolean;
-  $isEditing: boolean;
-}>`
+const Card = styled.div<{ $isDragging: boolean; $isLocked: boolean }>`
   background: #ffffff;
-  border-radius: 12px;
-  padding: 16px;
-  position: relative;
+  border-radius: 10px;
+  padding: 12px 14px;
+  border: 1px solid ${({ $isLocked }) => $isLocked ? '#fde68a' : '#f1f3f5'};
   cursor: grab;
-  transition: all 0.2s ease;
-  border: 1px solid #f3f4f6;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+  position: relative;
+  user-select: none;
+  overflow: visible;
+  margin-bottom: 10px;
+  ${({ $isDragging }) => $isDragging && `
+    box-shadow: 0 12px 32px rgba(0,0,0,0.12);
+    border-color: #dbeafe;
+    opacity: 0.96;
+  `}
+  &:hover {
+    box-shadow: 0 2px 12px rgba(0,0,0,0.06);
+    border-color: #e9ecef;
+  }
+  &:active { cursor: grabbing; }
+
+  @media (min-width: 768px) {
+    padding: 14px 16px;
+    border-radius: 12px;
+  }
+`;
+
+const CardTop = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+`;
+
+const DragIndicator = styled.div`
+  flex-shrink: 0;
+  margin-top: 2px;
+  opacity: 0.4;
+`;
+
+const CardBody = styled.div`
+  flex: 1;
+  min-width: 0;
+`;
+
+const CardTitle = styled.p`
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827;
+  line-height: 1.4;
+  word-break: break-word;
+`;
+
+const CardSubtitle = styled.p<{ $empty: boolean }>`
+  margin: 0;
+  font-size: 11px;
+  color: ${({ $empty }) => ($empty ? '#d1d5db' : '#9ca3af')};
+  cursor: pointer;
+  font-style: ${({ $empty }) => ($empty ? 'italic' : 'normal')};
 
   &:hover {
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
-    transform: translateY(-2px);
-  }
-
-  ${({ $isDragging }) =>
-    $isDragging &&
-    `
-    opacity: 0.6;
-    border: 2px dashed #3b82f6;
-    transform: rotate(1deg);
-  `}
-
-  ${({ $isEditing }) =>
-    $isEditing &&
-    `
-    border: 2px solid #3b82f6;
-  `}
-
-  .task-content {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-
-  .drag-handle {
-    cursor: grab;
-    color: #9ca3af;
-    font-size: 14px;
-  }
-
-  .task-title {
-    flex: 1;
-    font-weight: 600;
-    font-size: 14px;
-    color: #111827;
-    word-break: break-word;
-  }
-
-  .task-menu {
-    cursor: pointer;
-    color: #9ca3af;
-    padding: 4px;
-    border-radius: 4px;
-
-    &:hover {
-      background: #f3f4f6;
-      color: #6b7280;
-    }
-  }
-
-  .task-subtitle {
-    font-size: 12px;
     color: #6b7280;
-    margin-bottom: 8px;
   }
+`;
 
-  .task-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
+const MenuWrapper = styled.div`
+  position: relative;
+  flex-shrink: 0;
+`;
 
-  .avatars {
-    display: flex;
-    gap: -4px;
+const MenuBtn = styled.button`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.15s ease;
 
-    span {
-      width: 24px;
-      height: 24px;
-      background: #e5e7eb;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 12px;
-      border: 2px solid white;
-    }
-  }
-
-  .date-badge {
-    font-size: 12px;
+  &:hover {
     background: #f3f4f6;
-    padding: 4px 8px;
-    border-radius: 6px;
-    color: #374151;
   }
 `;
 
 const DropdownMenu = styled.div`
   position: absolute;
-  top: 40px;
-  right: 8px;
+  top: 28px;
+  right: 0;
   background: white;
+  border: 0.5px solid #e5e7eb;
   border-radius: 10px;
-  box-shadow: 0 6px 16px rgba(0,0,0,0.1);
-  overflow: hidden;
-  z-index: 20;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+  overflow: visible;
+  z-index: 9999;
+  min-width: 190px;
 `;
 
-const MenuItem = styled.button`
+const MenuItem = styled.button<{ $danger?: boolean }>`
   width: 100%;
-  padding: 10px 14px;
+  padding: 9px 14px;
   background: none;
   border: none;
   text-align: left;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
+  color: ${({ $danger }) => ($danger ? '#ef4444' : '#374151')};
+  transition: background 0.1s ease;
 
   &:hover {
-    background: #f3f4f6;
+    background: ${({ $danger }) => ($danger ? '#fef2f2' : '#f3f4f6')};
   }
 `;
 
-const TaskEditForm = styled.form`
+const LockedBadge = styled.div`
+  font-size: 11px;
+  color: #92400e;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  border-radius: 4px;
+  padding: 2px 6px;
+  margin-bottom: 8px;
+  display: inline-block;
+`;
+
+const CardFooter = styled.div`
   display: flex;
-  gap: 6px;
-
-  input {
-    flex: 1;
-    padding: 6px;
-    border: 1px solid #d1d5db;
-    border-radius: 6px;
-  }
-
-  button {
-    padding: 6px 10px;
-    border-radius: 6px;
-    border: none;
-    cursor: pointer;
-  }
+  align-items: center;
+  justify-content: space-between;
 `;
 
-const Avatar = styled.div<{ url?: string; initials?: string }>`
+const Avatars = styled.div`
+  display: flex;
+  position: relative;
+  height: 24px;
+  width: 44px;
+`;
+
+const AvatarCircle = styled.div<{
+  $offset: number;
+  $url?: string;
+  $color?: string;
+}>`
+  position: absolute;
+  left: ${({ $offset }) => $offset * 16}px;
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #ddd;
+  border: 2px solid white;
+  background: ${({ $url, $color }) =>
+    $url ? `url(${$url}) center/cover` : ($color || '#e5e7eb')};
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 8px;
+  font-weight: 700;
+  color: #374151;
+  overflow: hidden;
+`;
 
-  ${({ url }) =>
-    url &&
-    `
-    background-image: url(${url});
-    background-size: cover;
-    background-position: center;
-  `}
+const CardActions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  ${Card}:hover & {
+    opacity: 1;
+  }
+`;
+
+const FavoriteBtn = styled.button<{ $active: boolean }>`
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 16px;
+  color: ${({ $active }) => ($active ? '#f59e0b' : '#d1d5db')};
+  padding: 0;
+  line-height: 1;
+  transition: color 0.15s ease;
+
+  &:hover {
+    color: #f59e0b;
+  }
+`;
+
+const DateBadge = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #6b7280;
+  background: #f9fafb;
+  border: 1px solid #f0f0f0;
+  padding: 3px 8px;
+  border-radius: 6px;
+`;
+
+const EditForm = styled.form`
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 4px;
+`;
+
+const EditInput = styled.input`
+  padding: 7px 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  font-size: 14px;
+  outline: none;
+  width: 100%;
+  box-sizing: border-box;
+  color: #111827;
+  background: #fafafa;
+  transition: border-color 0.15s ease;
+  &::placeholder { color: #b0b7c3; font-weight: 400; }
+  &:focus { border-color: #4f46e5; background: #ffffff; }
+`;
+
+const EditActions = styled.div`
+  display: flex;
+  gap: 6px;
+`;
+
+const SaveBtn = styled.button`
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  background: #4f46e5;
+  color: white;
+  transition: background 0.15s ease;
+
+  &:hover:not(:disabled) {
+    background: #4338ca;
+  }
+
+  &:disabled {
+    background: #9ca3af;
+    cursor: not-allowed;
+  }
+`;
+
+const CancelEditBtn = styled.button`
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  background: #f3f4f6;
+  color: #374151;
+  transition: background 0.15s ease;
+
+  &:hover {
+    background: #e5e7eb;
+  }
 `;
 
 export default TaskCard;

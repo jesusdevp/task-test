@@ -1,7 +1,17 @@
 import { createSlice, createAsyncThunk, createListenerMiddleware, PayloadAction } from '@reduxjs/toolkit';
 import CryptoJS from 'crypto-js';
 import { loadState, saveState } from '@/utils/storage';
+import { triggerWebSocketEvent } from '@/utils/websocket';
 import type { RootState } from '@/store';
+
+const getSessionId = (): string => {
+  if (typeof window === 'undefined') return 'server';
+  if (!(window as any).__tasklySessionId) {
+    (window as any).__tasklySessionId =
+      `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+  return (window as any).__tasklySessionId;
+};
 
 // ================================
 // TYPES
@@ -16,6 +26,7 @@ export interface TaskNode {
   version: number;
   lockedBy: string | null;
   assignees?: Array<{ url?: string; initials?: string }>;
+  optimistic?: boolean;
 }
 
 export interface ColumnNode {
@@ -102,26 +113,9 @@ export const addTaskAsync = createAsyncThunk(
   'board/addTaskAsync',
   async (
     payload: { columnId: string; taskName: string; subtitle?: string },
-    { getState, rejectWithValue }
+    { getState, dispatch, rejectWithValue }
   ) => {
     const { columnId, taskName, subtitle } = payload;
-
-    try {
-      const response = await fetch('/api/tasks/validate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ taskName }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.valid) {
-        return rejectWithValue(data.error || 'Nombre de tarea inválido');
-      }
-    } catch {
-      return rejectWithValue('Error al validar la tarea con el servidor');
-    }
-
     const state = getState() as { board: BoardState; auth: { user: { email: string } | null } };
     const boardState = state.board;
 
@@ -134,16 +128,15 @@ export const addTaskAsync = createAsyncThunk(
       (t) => t.text.toLowerCase() === taskName.toLowerCase()
     );
     if (duplicate) {
-      return rejectWithValue(`Ya existe una tarea llamada "${taskName}" en esta columna`);
+      return rejectWithValue(`Ya existe una tarea llamada "${taskName}"`);
     }
 
     const userId = state.auth?.user?.email ?? boardState.currentUser;
     const date = new Date().toISOString();
-    const hash = CryptoJS.SHA256(date + userId).toString(CryptoJS.enc.Hex);
-    const taskId = `${date}-${userId}-${hash.substring(0, 8)}`;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-    const newTask: TaskNode = {
-      id: taskId,
+    const optimisticTask: TaskNode = {
+      id: tempId,
       type: 'task',
       text: taskName,
       subtitle: subtitle || '',
@@ -152,9 +145,42 @@ export const addTaskAsync = createAsyncThunk(
       version: 0,
       lockedBy: null,
       assignees: [],
+      optimistic: true,
     };
 
-    return { columnId, newTask };
+    dispatch({ type: 'board/addOptimisticTask', payload: { columnId, task: optimisticTask } });
+
+    try {
+      const response = await fetch('/api/tasks/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ taskName }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.valid) {
+        dispatch({ type: 'board/rollbackTask', payload: { taskId: tempId, columnId } });
+        return rejectWithValue(data.error || 'Nombre de tarea inválido');
+      }
+
+      const hash = CryptoJS.SHA256(date + userId).toString(CryptoJS.enc.Hex);
+      const finalId = `${date}-${userId}-${hash.substring(0, 8)}`;
+
+      const finalTask: TaskNode = {
+        ...optimisticTask,
+        id: finalId,
+        optimistic: false,
+      };
+
+      dispatch({ type: 'board/confirmTask', payload: { tempId, columnId, finalTask } });
+
+      return { columnId, task: finalTask };
+
+    } catch {
+      dispatch({ type: 'board/rollbackTask', payload: { taskId: tempId, columnId } });
+      return rejectWithValue('Error al validar la tarea con el servidor');
+    }
   }
 );
 
@@ -570,6 +596,77 @@ const boardSlice = createSlice({
         state.boardTree = board;
       }
     },
+
+    addOptimisticTask: (
+      state,
+      action: PayloadAction<{ columnId: string; task: TaskNode }>
+    ) => {
+      const { columnId, task } = action.payload;
+      const column = state.boardTree.children.find((c) => c.id === columnId);
+      if (column) {
+        column.children.push(task);
+        syncBoardTreeToBoards(state);
+      }
+    },
+
+    rollbackTask: (state, action: PayloadAction<{ taskId: string; columnId: string }>) => {
+      const { taskId, columnId } = action.payload;
+      for (const board of state.boards) {
+        const column = board.children.find((c) => c.id === columnId);
+        if (column) {
+          column.children = column.children.filter((t) => t.id !== taskId);
+        }
+      }
+      const column = state.boardTree.children.find((c) => c.id === columnId);
+      if (column) {
+        column.children = column.children.filter((t) => t.id !== taskId);
+      }
+      syncBoardTreeToBoards(state);
+    },
+
+    confirmTask: (
+      state,
+      action: PayloadAction<{ tempId: string; columnId: string; finalTask: TaskNode }>
+    ) => {
+      const { tempId, columnId, finalTask } = action.payload;
+      for (const board of state.boards) {
+        const column = board.children.find((c) => c.id === columnId);
+        if (column) {
+          const idx = column.children.findIndex((t) => t.id === tempId);
+          if (idx !== -1) column.children[idx] = finalTask;
+        }
+      }
+      const column = state.boardTree.children.find((c) => c.id === columnId);
+      if (column) {
+        const idx = column.children.findIndex((t) => t.id === tempId);
+        if (idx !== -1) column.children[idx] = finalTask;
+      }
+      syncBoardTreeToBoards(state);
+    },
+
+    syncFromWebSocket: (
+      state,
+      action: PayloadAction<{
+        boards: BoardTree[];
+        activeBoardId: string | null;
+        currentUser: string;
+      }>
+    ) => {
+      const { boards, activeBoardId, currentUser } = action.payload;
+      if (!boards || boards.length === 0) return;
+
+      state.boards = boards;
+      state.activeBoardId = activeBoardId;
+      state.currentUser = currentUser;
+
+      const active = boards.find((b) => b.id === activeBoardId);
+      if (active) {
+        state.boardTree = active;
+      } else if (boards.length > 0) {
+        state.boardTree = boards[0];
+        state.activeBoardId = boards[0].id;
+      }
+    },
   },
 
   extraReducers: (builder) => {
@@ -577,13 +674,8 @@ const boardSlice = createSlice({
       .addCase(addTaskAsync.pending, (state) => {
         state.error = null;
       })
-      .addCase(addTaskAsync.fulfilled, (state, action) => {
-        const { columnId, newTask } = action.payload;
-        const targetColumn = state.boardTree.children.find((c) => c.id === columnId);
-        if (targetColumn) {
-          targetColumn.children.push(newTask);
-          syncBoardTreeToBoards(state);
-        }
+      .addCase(addTaskAsync.fulfilled, (_state, _action) => {
+        // Task already confirmed via confirmTask dispatch within thunk
       })
       .addCase(addTaskAsync.rejected, (state, action) => {
         state.error = action.payload as string;
@@ -636,6 +728,10 @@ export const {
   toggleBoardCollapsed,
   deleteBoard,
   reorderBoards,
+  syncFromWebSocket,
+  addOptimisticTask,
+  rollbackTask,
+  confirmTask,
 } = boardSlice.actions;
 
 export default boardSlice.reducer;
@@ -646,15 +742,30 @@ export default boardSlice.reducer;
 export const boardListenerMiddleware = createListenerMiddleware();
 
 boardListenerMiddleware.startListening({
-  predicate: (action) =>
-    typeof action.type === 'string' &&
-    action.type.startsWith('board/') &&
-    !action.type.includes('pending') &&
-    !action.type.includes('rejected'),
-  effect: async (_, listenerApi) => {
+  predicate: (action) => {
+    if (typeof action.type !== 'string') return false;
+    if (!action.type.startsWith('board/')) return false;
+
+    const ignoredSuffixes = [
+      '/pending',
+      '/rejected',
+      'initBoard',
+      'clearBoardError',
+      'setCurrentUser',
+      'syncFromWebSocket',
+      'rollbackTask',
+      'confirmTask',
+      'addOptimisticTask',
+    ];
+    return !ignoredSuffixes.some((suffix) => action.type.includes(suffix));
+  },
+  effect: async (action, listenerApi) => {
     const state = listenerApi.getState() as RootState;
     const userId = state.auth?.user?.email;
-    if (userId && state.board.boardTree) {
+
+    if (!userId) return;
+
+    if (state.board.boardTree) {
       saveState(
         {
           boards: state.board.boards,
@@ -665,5 +776,34 @@ boardListenerMiddleware.startListening({
         userId
       );
     }
+
+    if (typeof window === 'undefined') return;
+
+    const actionType = action.type as string;
+    let wsEvent: import('@/utils/websocket').WebSocketEventType = 'board-updated';
+
+    if (actionType.includes('addTask')) wsEvent = 'task-added';
+    else if (actionType.includes('moveTask') || actionType.includes('reorderTask')) wsEvent = 'task-moved';
+    else if (actionType.includes('removeTask')) wsEvent = 'task-deleted';
+    else if (actionType.includes('addBoard')) wsEvent = 'board-added';
+    else if (actionType.includes('deleteBoard')) wsEvent = 'board-deleted';
+    else if (actionType.includes('editTask') || actionType.includes('editSubtitle')) wsEvent = 'task-updated';
+    else if (actionType.includes('toggleFavorite')) wsEvent = 'task-updated';
+    else if (actionType.includes('addColumn') || actionType.includes('removeColumn')) wsEvent = 'board-updated';
+    else if (actionType.includes('renameBoard') || actionType.includes('toggleBoardCollapsed')) wsEvent = 'board-updated';
+
+    console.log(`[WS] Disparando evento: ${wsEvent} por acción: ${actionType}`);
+
+    await triggerWebSocketEvent({
+      event: wsEvent,
+      userId,
+      sessionId: getSessionId(),
+      boardId: state.board.activeBoardId ?? undefined,
+      boardState: {
+        boards: state.board.boards,
+        activeBoardId: state.board.activeBoardId,
+        currentUser: state.board.currentUser,
+      },
+    });
   },
 });

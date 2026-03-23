@@ -308,6 +308,8 @@ const HeaderLeft = styled.div`
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  overflow: hidden;
 `;
 
 const CollapseBtn = styled.button<{ $collapsed: boolean }>`
@@ -368,7 +370,9 @@ const RenameInput = styled.input`
   outline: none;
   background: transparent;
   padding: 0 4px;
-  width: 240px;
+  width: 100%;
+  max-width: 240px;
+  min-width: 0;
   &::placeholder { color: #b0b7c3; font-weight: 400; }
 `;
 
@@ -380,8 +384,12 @@ const RenameErrorMsg = styled.p`
 `;
 
 const BadgeGroup = styled.div`
-  display: flex;
+  display: none;
   gap: 6px;
+
+  @media (min-width: 480px) {
+    display: flex;
+  }
 `;
 
 const CountBadge = styled.span`
@@ -497,6 +505,7 @@ const ColumnsScrollWrapper = styled.div`
   overflow-y: visible;
   -webkit-overflow-scrolling: touch;
   padding-bottom: 4px;
+  width: 100%;
 
   &::-webkit-scrollbar { height: 4px; }
   &::-webkit-scrollbar-track { background: transparent; }
@@ -504,17 +513,16 @@ const ColumnsScrollWrapper = styled.div`
 `;
 
 const ColumnsRow = styled.div<{ $columnCount: number }>`
-  display: ${({ $columnCount }) => $columnCount > 3 ? 'flex' : 'grid'};
-  grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
+  display: flex;
   flex-direction: row;
   gap: 1rem;
   padding-top: 1rem;
   padding-bottom: 0.5rem;
-  width: ${({ $columnCount }) => $columnCount > 3 ? 'max-content' : '100%'};
-  min-width: ${({ $columnCount }) => $columnCount > 3 ? '100%' : 'unset'};
+  width: max-content;
+  min-width: 100%;
 
   & > * {
-    width: ${({ $columnCount }) => $columnCount > 3 ? '280px' : 'unset'};
+    width: calc(min(280px, 85vw));
     flex-shrink: 0;
   }
 
@@ -536,8 +544,8 @@ const NewColumnForm = styled.form`
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: 260px;
-  width: 272px;
+  width: calc(min(272px, 85vw));
+  flex-shrink: 0;
   padding-top: 4px;
   scroll-snap-align: start;
   align-self: start;

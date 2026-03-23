@@ -271,6 +271,18 @@ export default function LoginPage() {
                 </FeedbackMsg>
               )}
 
+              {isLogin && (
+                <DemoCredentials>
+                  <DemoTitle>Usuarios de prueba:</DemoTitle>
+                  <DemoItem onClick={() => { setEmail('eve.holt@reqres.in'); setPassword('cityslicka'); }}>
+                    eve.holt@reqres.in / cityslicka
+                  </DemoItem>
+                  <DemoItem onClick={() => { setEmail('charles.morris@reqres.in'); setPassword('pistol'); }}>
+                    charles.morris@reqres.in / pistol
+                  </DemoItem>
+                </DemoCredentials>
+              )}
+
               <SubmitBtn type="submit" disabled={loading || !!socialLoading}>
                 {loading ? <Spinner $light /> : isLogin ? 'Iniciar sesión' : 'Crear cuenta'}
               </SubmitBtn>
@@ -1114,4 +1126,36 @@ const BadgeDot = styled.div`
   border-radius: 50%;
   background: #22c55e;
   animation: ${pulse} 1.5s ease-in-out infinite;
+`;
+
+const DemoCredentials = styled.div`
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 0.75rem;
+`;
+
+const DemoTitle = styled.p`
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  margin: 0 0 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+`;
+
+const DemoItem = styled.button`
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  font-size: 12px;
+  color: #6366f1;
+  cursor: pointer;
+  padding: 3px 0;
+  font-family: monospace;
+  transition: color 0.15s;
+  &:hover { color: #4f46e5; text-decoration: underline; }
 `;

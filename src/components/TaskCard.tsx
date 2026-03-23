@@ -102,6 +102,7 @@ const TaskCard = ({
           {...provided.dragHandleProps}
           $isDragging={snapshot.isDragging}
           $isLocked={isLocked}
+          $isOptimistic={!!task.optimistic}
         >
           <CardTop>
             <DragIndicator>
@@ -188,6 +189,10 @@ const TaskCard = ({
             <LockedBadge>Editando: {task.lockedBy}</LockedBadge>
           )}
 
+          {task.optimistic && (
+            <OptimisticBadge>Guardando...</OptimisticBadge>
+          )}
+
           <CardFooter>
             <Avatars>
               {task.assignees && task.assignees.length > 0 ? (
@@ -235,27 +240,33 @@ const TaskCard = ({
 // STYLES
 // ================================
 
-const Card = styled.div<{ $isDragging: boolean; $isLocked: boolean }>`
-  background: #ffffff;
+const Card = styled.div<{ $isDragging: boolean; $isLocked: boolean; $isOptimistic?: boolean }>`
+  background: ${({ $isOptimistic }) => $isOptimistic ? '#fafbff' : '#ffffff'};
   border-radius: 10px;
   padding: 12px 14px;
-  border: 1px solid ${({ $isLocked }) => $isLocked ? '#fde68a' : '#f1f3f5'};
-  cursor: grab;
-  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+  border: 1px solid ${({ $isLocked, $isOptimistic }) =>
+    $isLocked ? '#fde68a' : $isOptimistic ? '#c7d2fe' : '#eaecf0'};
+  cursor: ${({ $isOptimistic }) => $isOptimistic ? 'default' : 'grab'};
+  transition: box-shadow 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
   position: relative;
   user-select: none;
   overflow: visible;
   margin-bottom: 10px;
+  opacity: ${({ $isOptimistic }) => $isOptimistic ? 0.85 : 1};
+
   ${({ $isDragging }) => $isDragging && `
-    box-shadow: 0 12px 32px rgba(0,0,0,0.12);
-    border-color: #dbeafe;
-    opacity: 0.96;
+    box-shadow: 0 12px 32px rgba(79,70,229,0.15);
+    border-color: #c7d2fe;
+    transform: rotate(1deg) scale(1.02);
+    opacity: 0.95;
   `}
+
   &:hover {
-    box-shadow: 0 2px 12px rgba(0,0,0,0.06);
-    border-color: #e9ecef;
+    box-shadow: ${({ $isOptimistic }) =>
+      $isOptimistic ? 'none' : '0 2px 12px rgba(0,0,0,0.07)'};
+    border-color: ${({ $isOptimistic }) => $isOptimistic ? '#c7d2fe' : '#d1d5db'};
   }
-  &:active { cursor: grabbing; }
+  &:active { cursor: ${({ $isOptimistic }) => $isOptimistic ? 'default' : 'grabbing'}; }
 
   @media (min-width: 768px) {
     padding: 14px 16px;
@@ -498,6 +509,24 @@ const CancelEditBtn = styled.button`
 
   &:hover {
     background: #e5e7eb;
+  }
+`;
+
+const OptimisticBadge = styled.div`
+  font-size: 10px;
+  color: #6366f1;
+  background: #eef2ff;
+  border: 1px solid #e0e7ff;
+  border-radius: 4px;
+  padding: 2px 6px;
+  margin-bottom: 4px;
+  display: inline-block;
+  font-weight: 500;
+  animation: pulse 1s ease-in-out infinite;
+
+  @keyframes pulse {
+    0%, 100% { opacity: 0.6; }
+    50% { opacity: 1; }
   }
 `;
 

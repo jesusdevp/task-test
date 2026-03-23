@@ -200,7 +200,35 @@ dispatch(forceUnlockTask({ taskId }))
 
 ## Tiempo real
 
-El endpoint `GET /api/sse` mantiene un `Set` de `ReadableStreamController` activos. Cuando hay cambios, `POST /api/sse` hace broadcast a todos los clientes conectados. El hook `useSSE` gestiona la conexión, procesa eventos y hace cleanup al desmontar.
+La sincronización en tiempo real usa WebSockets gestionados mediante Pusher, compatible con el entorno serverless de Vercel donde las conexiones persistentes nativas no están disponibles.
+
+**Flujo de eventos:**
+```
+Usuario A modifica tarea
+  → boardListenerMiddleware detecta acción board/*
+  → saveState() persiste en localStorage del usuario
+  → POST /api/pusher/trigger { channel, event, data + boardState }
+  → Pusher distribuye el evento a todos los clientes conectados
+        ↓
+Usuario A (otra pestaña) recibe evento via WebSocket
+  → useWebSocket hook compara sessionId → diferente pestaña
+  → Aplica store.dispatch({ type: 'board/syncFromWebSocket', payload: boardState })
+  → Estado actualizado directamente en Redux sin releer localStorage
+```
+
+**Comportamiento por sesión:**
+
+El sistema identifica cada pestaña del navegador con un `sessionId` único
+generado al cargar el módulo. Esto permite que:
+
+- Dos pestañas del mismo usuario se sincronicen mutuamente
+- Una pestaña no procese sus propios eventos (evita loops)
+- Usuarios diferentes no reciben eventos ajenos
+
+Cuando llega un evento, el payload incluye el estado completo del board.
+La pestaña receptora aplica los cambios directamente al store Redux sin
+necesidad de recargar desde localStorage, garantizando sincronización
+inmediata incluso en sesiones incógnito.
 
 ---
 
@@ -214,6 +242,10 @@ El endpoint `GET /api/sse` mantiene un `Set` de `ReadableStreamController` activ
 | Caracteres especiales | Validados en `/api/tasks/validate` |
 | Separación por usuario | Clave de storage incluye email |
 | Concurrencia | Bloqueo optimista con version + lockedBy |
+| WebSocket sessionId | ID único por pestaña — previene loops de eventos |
+| Validación de email | Regex + verificación de formato en backend |
+| Validación de nonce | Mínimo 10 caracteres, tipo string, requerido |
+| Validación de password | Mínimo 4 caracteres, tipo string, requerido |
 
 ---
 

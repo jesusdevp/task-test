@@ -27,7 +27,7 @@ import {
   unlockTask,
   toggleFavorite,
 } from '@/store/slices/boardSlice';
-import { useSSE } from '@/hooks/useSSE';
+import { useWebSocket } from '@/hooks/useWebSocket';
 import { useBoardCache } from '@/hooks/useBoardCache';
 import { boardCache } from '@/utils/cache';
 import { DropResult } from '@hello-pangea/dnd';
@@ -62,7 +62,7 @@ const Board: React.FC = () => {
   const [isMounted,         setIsMounted]         = useState(false);
 
   // ── hooks de efectos ─────────────────────────────────────────────────────
-  useSSE();
+  const { isConnected } = useWebSocket();
 
   useEffect(() => {
     setIsMounted(true);
@@ -326,6 +326,12 @@ const Board: React.FC = () => {
         ))}
       </BoardContent>
 
+      {process.env.NODE_ENV === 'development' && (
+        <ConnectionBadge $connected={isConnected}>
+          {isConnected ? '● WS conectado' : '○ WS desconectado'}
+        </ConnectionBadge>
+      )}
+
       {deleteTaskId && (
         <Modal
           title="Eliminar tarea"
@@ -351,6 +357,8 @@ const Board: React.FC = () => {
 const BoardContainer = styled.div`
   min-height: 100vh;
   background: #f4f5f7;
+  overflow-x: hidden;
+  width: 100%;
 `;
 
 const BoardContent = styled.div`
@@ -424,6 +432,21 @@ const CreateBoardBtn = styled.button`
   margin-top: 8px;
   transition: background 0.15s ease;
   &:hover { background: #1d4ed8; }
+`;
+
+const ConnectionBadge = styled.div<{ $connected: boolean }>`
+  position: fixed;
+  bottom: 1rem;
+  right: 1rem;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: ${({ $connected }) => $connected ? '#dcfce7' : '#fee2e2'};
+  color: ${({ $connected }) => $connected ? '#16a34a' : '#dc2626'};
+  border: 1px solid ${({ $connected }) => $connected ? '#bbf7d0' : '#fecaca'};
+  z-index: 999;
+  pointer-events: none;
 `;
 
 const Center = styled.div`
